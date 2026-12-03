@@ -65,7 +65,7 @@ jobs:
         shell: pwsh
         run: |
           corepack enable
-          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
 
       - name: Testes da sinalização
         run: pnpm --filter @janjacord/signaling test
