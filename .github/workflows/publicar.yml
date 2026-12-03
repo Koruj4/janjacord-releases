@@ -39,6 +39,15 @@ jobs:
         run: |
           if ($env:VERSAO -notmatch '^\d+\.\d+\.\d+$') { throw "Use o formato 0.1.3 (recebido: $env:VERSAO)" }
 
+      - name: Conferir a chave de leitura do código
+        shell: pwsh
+        env:
+          TEM_CHAVE: ${{ secrets.SOURCE_DEPLOY_KEY != '' }}
+        run: |
+          if ($env:TEM_CHAVE -ne 'true') {
+            throw "Segredo SOURCE_DEPLOY_KEY não encontrado. Ele deve estar em janjacord-releases > Settings > Secrets and variables > Actions > aba 'Secrets' > 'Repository secrets', com esse nome exato."
+          }
+
       - name: Baixar o código (somente leitura)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
