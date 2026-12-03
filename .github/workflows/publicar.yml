@@ -1,0 +1,80 @@
+# Publica uma versão do Janjacord para atualização automática.
+#
+# Segurança (por que é assim):
+#  - Só roda quando alguém com acesso de escrita a ESTE repositório clica em "Run workflow".
+#    Não há gatilho por pull request: estranhos não conseguem disparar nada.
+#  - O código vem do repositório PRIVADO Koruj4/janjacord por uma chave de implantação SOMENTE LEITURA
+#    (segredo SOURCE_DEPLOY_KEY). Se vazasse, daria para ler o código — não para publicar atualizações.
+#  - A publicação usa o GITHUB_TOKEN deste fluxo: criado pelo GitHub a cada execução, expira ao terminar,
+#    só vale para este repositório. Nenhuma senha de publicação fica guardada.
+#  - Ações oficiais fixadas por commit (não por etiqueta), contra adulteração na cadeia de suprimentos.
+#  - O app só instala o que vier com SHA-512 conferido pelo latest.yml desta release.
+name: Publicar versão
+
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão a publicar (ex.: 0.1.3). Tem que ser a versão que está no código da branch main."
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # criar a Release e enviar o instalador NESTE repositório
+    steps:
+      - name: Validar o formato da versão
+        shell: pwsh
+        env:
+          VERSAO: ${{ inputs.versao }}
+        run: |
+          if ($env:VERSAO -notmatch '^\d+\.\d+\.\d+$') { throw "Use o formato 0.1.3 (recebido: $env:VERSAO)" }
+
+      - name: Baixar o código (somente leitura)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Koruj4/janjacord
+          ref: main
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+
+      - name: Conferir que a versão pedida é a que está no código
+        shell: pwsh
+        env:
+          VERSAO: ${{ inputs.versao }}
+        run: |
+          $v = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($v -ne $env:VERSAO) { throw "Pedido: $env:VERSAO, mas o código na main está na versão $v" }
+          Write-Host "Publicando Janjacord $v (commit $(git rev-parse HEAD))"
+
+      - name: Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Instalar dependências
+        shell: pwsh
+        run: |
+          corepack enable
+          pnpm install --no-frozen-lockfile
+
+      - name: Testes da sinalização
+        run: pnpm --filter @janjacord/signaling test
+
+      - name: Compilar
+        run: pnpm --filter @janjacord/desktop build
+
+      - name: Empacotar e publicar a Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm --filter @janjacord/desktop exec electron-builder --win --x64 --publish always
